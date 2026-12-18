@@ -8,6 +8,9 @@
     toCents,
     fmtDate,
     today,
+    monthOf,
+    shiftMonth,
+    fmtMonthTitle,
     temSaldoAberto,
     faltaReceber,
     statusClass,
@@ -22,7 +25,20 @@
   let formError = $state(null)
   let form = $state(blank())
 
-  const s = $derived(data.summary)
+  /* O mês que a tela está mostrando.
+
+     Os cartões do topo e o movimento do caixa são do mês escolhido, e não do
+     ateliê inteiro desde que ele abriu: somar todos os meses dava um número
+     que só crescia, e no dia 1º não havia como saber o que o mês novo tinha
+     rendido. Aqui o mês vira do dia 1º para o dia 1º — é o fechamento que ela
+     faz na prática.
+
+     As três listas de baixo (conferir, levaram devendo e pagamentos
+     pendentes) continuam mostrando tudo, de propósito: dívida não vira do mês
+     junto com o calendário, e quem deve de outubro precisa continuar à vista
+     em dezembro. */
+  const hoje = today()
+  let mes = $state(monthOf(hoje))
 
   /* Quem está devendo, do mais antigo para o mais novo.
 
@@ -118,6 +134,35 @@
     )
   })
 
+  /* O movimento do mês escolhido, que é o que a tela inteira mostra daqui
+     para baixo: os cartões, as pílulas das formas de pagamento e a tabela.
+     Separar aqui, num lugar só, é o que mantém os três contando a mesma
+     coisa. */
+  const doMes = $derived(lancamentos.filter((l) => monthOf(l.date) === mes))
+
+  const entrouNoMes = $derived(
+    doMes.filter((l) => l.type === 'entrada').reduce((soma, l) => soma + l.valueCents, 0),
+  )
+  const saiuNoMes = $derived(
+    doMes.filter((l) => l.type !== 'entrada').reduce((soma, l) => soma + l.valueCents, 0),
+  )
+
+  /* O que ainda falta receber dos pedidos que entraram no mês.
+
+     O corte é pela data de entrada do pedido, igual ao da tela de Relatórios:
+     o trabalho pertence ao mês em que a peça chegou ao ateliê, mesmo que a
+     cliente só venha pagar no mês seguinte.
+
+     O que falta dos outros meses não some da tela — vai no rodapé do cartão e
+     continua inteiro na lista de pagamentos pendentes. Zerar a conta no dia
+     1º é para enxergar o mês; esquecer quem deve, não. */
+  const pendentesDoMes = $derived(pendentes.filter((o) => monthOf(o.date) === mes))
+
+  const somaDoQueFalta = (lista) => lista.reduce((soma, o) => soma + faltaReceber(o), 0)
+
+  const aReceberDoMes = $derived(somaDoQueFalta(pendentesDoMes))
+  const aReceberDeOutrosMeses = $derived(somaDoQueFalta(pendentes) - aReceberDoMes)
+
   /* O movimento separado por forma de pagamento — Pix, dinheiro, cartão.
      É a conferência do fim do dia: quanto entrou pela máquina, quanto caiu na
      conta, quanto está na gaveta. Antes a forma só aparecia numa coluna da
@@ -133,7 +178,7 @@
 
   const porForma = $derived.by(() => {
     const contas = new Map()
-    for (const l of lancamentos) {
+    for (const l of doMes) {
       const f = formaDe(l)
       const c = contas.get(f) ?? { forma: f, quantos: 0, entrou: 0, saiu: 0 }
       c.quantos++
@@ -165,11 +210,7 @@
   const escolhida = $derived(porForma.find((c) => c.forma === formaAtiva))
 
   const doFiltro = $derived(
-    formaAtiva ? lancamentos.filter((l) => formaDe(l) === formaAtiva) : lancamentos,
-  )
-
-  const totalQueEntrou = $derived(
-    porForma.reduce((soma, c) => soma + c.entrou, 0),
+    formaAtiva ? doMes.filter((l) => formaDe(l) === formaAtiva) : doMes,
   )
 
   function blank() {
@@ -221,28 +262,63 @@
      topo — ver `botaoProprio` no App.svelte. Dois botões de cadastrar coisas
      diferentes lado a lado é convite para clicar no errado. -->
 <div class="toolbar">
+  <!-- A mesma navegação de mês da Agenda, com os mesmos ‹ › e o mesmo botão
+       de voltar para o mês corrente: é o jeito de trocar de mês que ela já
+       conhece de lá. -->
+  <div class="cal-nav">
+    <button
+      class="btn light small"
+      aria-label="Mês anterior"
+      onclick={() => (mes = shiftMonth(mes, -1))}
+    >
+      ‹
+    </button>
+    <h2>{fmtMonthTitle(mes)}</h2>
+    <button
+      class="btn light small"
+      aria-label="Mês seguinte"
+      onclick={() => (mes = shiftMonth(mes, 1))}
+    >
+      ›
+    </button>
+    {#if mes !== monthOf(hoje)}
+      <button class="btn light small" onclick={() => (mes = monthOf(hoje))}>Este mês</button>
+    {/if}
+  </div>
+  <span style="flex:1"></span>
   <button class="btn" onclick={open}>+ Lançamento</button>
 </div>
 
 <div class="cards">
   <div class="card">
-    <div class="metric-label">Total recebido</div>
-    <div class="metric">{money(s?.revenueCents)}</div>
-  </div>
-  <div class="card">
-    <div class="metric-label">Total pendente</div>
-    <div class="metric gold">{money(s?.receivableCents)}</div>
+    <div class="metric-label">Recebido no mês</div>
+    <div class="metric">{money(entrouNoMes)}</div>
     <div class="metric-rodape">
-      {pendentes.length === 1 ? '1 pedido' : `${pendentes.length} pedidos`} a receber
+      {doMes.length === 1 ? '1 lançamento' : `${doMes.length} lançamentos`} em
+      {fmtMonthTitle(mes).toLowerCase()}
     </div>
   </div>
   <div class="card">
-    <div class="metric-label">Despesas</div>
-    <div class="metric">{money(s?.expenseCents)}</div>
+    <div class="metric-label">A receber do mês</div>
+    <div class="metric gold">{money(aReceberDoMes)}</div>
+    <div class="metric-rodape">
+      {pendentesDoMes.length === 1 ? '1 pedido' : `${pendentesDoMes.length} pedidos`}
+      do mês
+      <!-- O que ficou dos outros meses não desaparece por causa da virada do
+           dia 1º: fica aqui, à vista, e inteiro na lista de pendentes. -->
+      {#if aReceberDeOutrosMeses > 0}
+        · <b>+ {money(aReceberDeOutrosMeses)}</b> de outros meses
+      {/if}
+    </div>
   </div>
   <div class="card">
-    <div class="metric-label">Saldo</div>
-    <div class="metric">{money(s?.balanceCents)}</div>
+    <div class="metric-label">Despesas no mês</div>
+    <div class="metric">{money(saiuNoMes)}</div>
+  </div>
+  <div class="card">
+    <div class="metric-label">Saldo do mês</div>
+    <div class="metric">{money(entrouNoMes - saiuNoMes)}</div>
+    <div class="metric-rodape">o que entrou menos o que saiu no mês</div>
   </div>
 </div>
 
@@ -413,9 +489,11 @@
       </table>
     </div>
     <p class="field-dica">
-      Do mais antigo para o mais novo — é por ele que se começa a cobrar. A
-      baixa de cada pagamento é dada no botão <b>Pagamentos</b> do pedido, na
-      tela de Ordens, onde o filtro <b>A receber</b> mostra esta mesma lista.
+      Esta lista é de todos os meses, e não só do mês escolhido lá em cima:
+      quem deve de um mês atrás continua aqui até pagar. Do mais antigo para o
+      mais novo — é por ele que se começa a cobrar. A baixa de cada pagamento
+      é dada no botão <b>Pagamentos</b> do pedido, na tela de Ordens, onde o
+      filtro <b>A receber</b> mostra esta mesma lista.
       Pedido cancelado não entra aqui.
     </p>
   {:else}
@@ -425,15 +503,16 @@
 
 <div class="card">
   <div class="section-title">
-    <h2>Movimento do caixa</h2>
+    <h2>Movimento do caixa — {fmtMonthTitle(mes)}</h2>
     <span class="agenda-resumo">
-      {lancamentos.length === 1 ? '1 lançamento' : `${lancamentos.length} lançamentos`}
+      {doMes.length === 1 ? '1 lançamento' : `${doMes.length} lançamentos`} no mês
     </span>
   </div>
 
-  <!-- Cada pílula mostra quanto entrou por aquela forma, e clicar deixa na
-       tabela só o movimento dela. Os quatro cartões lá em cima continuam
-       somando o ateliê inteiro: este corte é da lista, não do ateliê. -->
+  <!-- Cada pílula mostra quanto entrou por aquela forma no mês, e clicar
+       deixa na tabela só o movimento dela. As pílulas, os cartões lá em cima
+       e esta tabela contam o mesmo mês: a soma das pílulas é o "Recebido no
+       mês". -->
   {#if porForma.length}
     <div class="etapas" role="group" aria-label="Filtrar por forma de pagamento">
       <button
@@ -443,7 +522,7 @@
         title="Mostrar todo o movimento do caixa"
       >
         Todas as formas
-        <span class="etapa-conta">{money(totalQueEntrou)}</span>
+        <span class="etapa-conta">{money(entrouNoMes)}</span>
       </button>
 
       {#each porForma as c (c.forma)}
@@ -503,8 +582,9 @@
         {:else}
           <tr>
             <td colspan="6" class="empty">
-              Nada lançado ainda. Os pagamentos que você der baixa nos pedidos
-              aparecem aqui sozinhos.
+              Nenhum movimento em {fmtMonthTitle(mes).toLowerCase()}. Os pagamentos
+              que você der baixa nos pedidos aparecem aqui sozinhos, no mês em
+              que o dinheiro entrou.
             </td>
           </tr>
         {/each}

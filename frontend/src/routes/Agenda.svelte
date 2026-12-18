@@ -165,11 +165,15 @@
      A data gravada é hoje, que é o dia em que a peça está saindo. Desmarcar
      apaga a data — a baixa feita por engano tem volta. Como na troca de
      etapa, a caixinha volta ao que estava se a gravação falhar, para a tela
-     não afirmar que a peça saiu quando o banco não registrou. */
-  async function darBaixa(entrega, peca, caixinha) {
+     não afirmar que a peça saiu quando o banco não registrou.
+
+     A peça que vai para o servidor é o grupo inteiro — nome, data e hora —, e
+     não só o nome: duas peças de mesmo nome, ou duas sem nome, dariam baixa
+     juntas se o nome fosse o único endereço. */
+  async function darBaixa(entrega, grupo, caixinha) {
     const levou = caixinha.checked
     const ok = await mutate(() =>
-      api.setPieceDelivered(entrega.id, peca, levou ? hoje : ''),
+      api.setPieceDelivered(entrega.id, grupo, levou ? hoje : ''),
     )
     if (!ok) {
       caixinha.checked = !levou
@@ -200,13 +204,13 @@
      coisa, e a baixa precisa estar disponível nas três: a peça atrasada é
      justamente a que a cliente vem buscar. -->
 {#snippet pecasDaEntrega(entrega)}
-  {#each groupItemsByPiece(entrega.items) as g (g.peca)}
+  {#each groupItemsByPiece(entrega.items) as g (g.chave)}
     {@const levou = retiradaDaPeca(g.itens)}
     <label class="peca-levou" class:levou={Boolean(levou)}>
       <input
         type="checkbox"
         checked={Boolean(levou)}
-        onchange={(ev) => darBaixa(entrega, g.peca, ev.currentTarget)}
+        onchange={(ev) => darBaixa(entrega, g, ev.currentTarget)}
         aria-label="A cliente levou {g.peca || 'a peça'} do pedido {entrega.number}"
       />
       <span>

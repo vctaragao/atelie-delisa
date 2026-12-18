@@ -256,13 +256,20 @@ func (s *Store) SetOrderStatus(id int64, status string) (Order, error) {
 // balcão, com a cliente na frente, e mandar o pedido inteiro de volta só para
 // dizer que a calça saiu reescreveria todos os itens à toa.
 //
-// `piece` é o nome da peça, que é o que agrupa os serviços dela. Todos os
-// serviços daquela peça saem juntos: quem leva a calça leva a bainha e o
-// ajuste de cintura que foram feitos nela.
+// A peça é o nome mais a entrega combinada para ela (`due`, `dueTime`),
+// vazios quando a peça segue a data do pedido. É o que agrupa os serviços
+// dela, e todos saem juntos: quem leva a calça leva a bainha e o ajuste de
+// cintura que foram feitos nela.
+//
+// A data entra no endereço da peça porque o nome sozinho não identifica uma:
+// a peça não é cadastro, é o texto que a Maria escreve no bloco do pedido, e
+// ela deixa em branco com frequência. Pelo nome só, dar baixa numa peça sem
+// nome marcaria como retirada toda peça sem nome do pedido — inclusive a que
+// continua no ateliê esperando a cliente.
 //
 // deliveredAt vazio desmarca, para a retirada registrada por engano ter
 // volta.
-func (s *Store) SetPieceDelivered(orderID int64, piece, deliveredAt string) (Order, error) {
+func (s *Store) SetPieceDelivered(orderID int64, piece, due, dueTime, deliveredAt string) (Order, error) {
 	// Confere o pedido primeiro: sem isto, um id que não existe daria o mesmo
 	// "peça não encontrada" de um nome errado, e são problemas diferentes.
 	if _, err := s.GetOrder(orderID); err != nil {
@@ -270,8 +277,9 @@ func (s *Store) SetPieceDelivered(orderID int64, piece, deliveredAt string) (Ord
 	}
 
 	res, err := s.db.Exec(
-		`UPDATE order_items SET delivered_at = ? WHERE order_id = ? AND piece = ?`,
-		deliveredAt, orderID, piece,
+		`UPDATE order_items SET delivered_at = ?
+		 WHERE order_id = ? AND piece = ? AND due = ? AND due_time = ?`,
+		deliveredAt, orderID, piece, due, dueTime,
 	)
 	if err != nil {
 		return Order{}, err
