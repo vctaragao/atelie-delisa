@@ -351,14 +351,19 @@ func (s *Server) setOrderStatus(w http.ResponseWriter, r *http.Request) {
 
 // pieceBody é o corpo de PUT /api/orders/{id}/pieces/delivered: qual peça
 // saiu e em que dia. deliveredAt vazio desmarca a retirada.
+//
+// A peça é endereçada pelo nome mais a entrega própria dela (due, due_time),
+// vazias quando ela segue a data do pedido. São os três campos que a tela
+// usa para montar uma peça, e é por isso que os três vêm: o ateliê tem
+// pedido com duas peças sem nome, e pelo nome só as duas sairiam juntas.
 type pieceBody struct {
 	Piece       string `json:"piece"`
+	Due         string `json:"due"`
+	DueTime     string `json:"dueTime"`
 	DeliveredAt string `json:"deliveredAt"`
 }
 
-// setPieceDelivered registra que a cliente levou uma peça do pedido. A peça é
-// identificada pelo nome, que é o que agrupa os serviços dela — é assim que o
-// pedido guarda a peça desde a migração 0004.
+// setPieceDelivered registra que a cliente levou uma peça do pedido.
 func (s *Server) setPieceDelivered(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r)
 	if !ok {
@@ -369,13 +374,14 @@ func (s *Server) setPieceDelivered(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// O nome não é trimado: ele tem de casar exatamente com o que está
-	// gravado nos itens, e a gravação já chega trimada pelo validateOrder.
-	// Aparar aqui faria a peça " " não achar nada e parecer um erro do
-	// sistema. A peça sem nome é válida — é o bloco que ela deixou em branco.
+	// O nome e a data da peça não são trimados: eles têm de casar exatamente
+	// com o que está gravado nos itens, e a gravação já chega trimada pelo
+	// validateOrder. Aparar aqui faria a peça " " não achar nada e parecer um
+	// erro do sistema. A peça sem nome é válida — é o bloco que ela deixou em
+	// branco.
 	in.DeliveredAt = strings.TrimSpace(in.DeliveredAt)
 
-	out, err := s.st.SetPieceDelivered(id, in.Piece, in.DeliveredAt)
+	out, err := s.st.SetPieceDelivered(id, in.Piece, in.Due, in.DueTime, in.DeliveredAt)
 	if err != nil {
 		writeStoreErr(w, err)
 		return

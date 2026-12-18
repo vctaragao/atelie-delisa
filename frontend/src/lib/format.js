@@ -338,19 +338,33 @@ export function ultimaRetirada(order) {
 
 /**
  * Junta os serviços do pedido pela peça de roupa, mantendo a ordem em que
- * cada peça aparece: [{ peca, itens }]. Os serviços sem peça informada ficam
- * num grupo de peca vazia.
+ * cada peça aparece: [{ peca, due, dueTime, chave, itens }]. Os serviços sem
+ * peça informada ficam num grupo de peca vazia.
  *
  * É o que deixa a ficha, as listagens e o comprovante contarem a mesma
  * história: "na calça jeans, bainha e ajuste de cintura".
+ *
+ * O que junta os serviços é o nome da peça *mais a entrega combinada para
+ * ela*. Só o nome não bastava: duas peças sem nome, ou duas com o mesmo nome,
+ * caíam num grupo só, e o grupo responde pela data do primeiro serviço — a
+ * segunda data sumia da agenda, justamente a da peça que precisa sair antes.
+ * Peças de mesmo nome e mesma data continuam juntas: aí é o mesmo
+ * compromisso, e separá-las só repetiria o nome na tela.
+ *
+ * `due` e `dueTime` são a data *própria* da peça, vazias quando ela segue a
+ * entrega do pedido. É por elas que a baixa da retirada acha no banco a peça
+ * exata que a cliente levou — ver entregaDaPeca para a data que vale na tela.
  */
 export function groupItemsByPiece(items) {
   const grupos = []
   for (const item of items || []) {
     const peca = item.piece || ''
-    let grupo = grupos.find((g) => g.peca === peca)
+    const due = item.due || ''
+    const dueTime = item.dueTime || ''
+    const chave = `${peca}|${due}|${dueTime}`
+    let grupo = grupos.find((g) => g.chave === chave)
     if (!grupo) {
-      grupo = { peca, itens: [] }
+      grupo = { peca, due, dueTime, chave, itens: [] }
       grupos.push(grupo)
     }
     grupo.itens.push(item)

@@ -414,7 +414,7 @@ func TestEntregaPorPecaSobreviveAoCicloCompleto(t *testing.T) {
 	confere("ao reler", lido)
 
 	// A cliente passa na sexta e leva a calça. O vestido continua no ateliê.
-	comCalcaEntregue, err := s.SetPieceDelivered(pedido.ID, "Calça jeans", "2026-11-27")
+	comCalcaEntregue, err := s.SetPieceDelivered(pedido.ID, "Calça jeans", "2026-11-27", "14:30", "2026-11-27")
 	if err != nil {
 		t.Fatalf("dando baixa na calça: %v", err)
 	}
@@ -442,7 +442,7 @@ func TestEntregaPorPecaSobreviveAoCicloCompleto(t *testing.T) {
 	}
 
 	// Baixa registrada por engano tem volta.
-	desmarcado, err := s.SetPieceDelivered(pedido.ID, "Calça jeans", "")
+	desmarcado, err := s.SetPieceDelivered(pedido.ID, "Calça jeans", "2026-11-27", "14:30", "")
 	if err != nil {
 		t.Fatalf("desmarcando a calça: %v", err)
 	}
@@ -451,17 +451,17 @@ func TestEntregaPorPecaSobreviveAoCicloCompleto(t *testing.T) {
 	}
 
 	// Peça que não existe no pedido é erro, e não uma baixa silenciosa em nada.
-	if _, err := s.SetPieceDelivered(pedido.ID, "Paletó", "2026-11-27"); !errors.Is(err, ErrNotFound) {
+	if _, err := s.SetPieceDelivered(pedido.ID, "Paletó", "", "", "2026-11-27"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("peça inexistente devolveu %v, esperava ErrNotFound", err)
 	}
 	// Pedido que não existe é outro problema, e precisa dizer isso.
-	if _, err := s.SetPieceDelivered(pedido.ID+999, "Calça jeans", "2026-11-27"); !errors.Is(err, ErrNotFound) {
+	if _, err := s.SetPieceDelivered(pedido.ID+999, "Calça jeans", "2026-11-27", "14:30", "2026-11-27"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("pedido inexistente devolveu %v, esperava ErrNotFound", err)
 	}
 
 	// O backup é o que ela exporta antes de mexer em produção: se ele perder a
 	// retirada, a restauração traz de volta peças que já saíram do ateliê.
-	if _, err := s.SetPieceDelivered(pedido.ID, "Calça jeans", "2026-11-27"); err != nil {
+	if _, err := s.SetPieceDelivered(pedido.ID, "Calça jeans", "2026-11-27", "14:30", "2026-11-27"); err != nil {
 		t.Fatalf("remarcando a calça: %v", err)
 	}
 	backup, err := s.Export()
@@ -478,5 +478,73 @@ func TestEntregaPorPecaSobreviveAoCicloCompleto(t *testing.T) {
 	confere("depois do backup", restaurado)
 	if restaurado.Items[0].DeliveredAt != "2026-11-27" {
 		t.Errorf("o backup perdeu a retirada da calça: %+v", restaurado.Items)
+	}
+}
+
+// Duas peças sem nome, com datas diferentes: é o pedido que a Maria faz
+// quando não escreve o nome da peça, e foi o que escondeu uma entrega da
+// agenda. A data da peça que sai antes tem de chegar inteira ao banco, e a
+// baixa da retirada tem de pegar só a peça que a cliente levou — pelo nome,
+// que é vazio nas duas, as duas sairiam juntas.
+func TestRetiradaDeDuasPecasSemNomeNaoSeConfundem(t *testing.T) {
+	s := bancoDeTeste(t)
+
+	cliente, err := s.CreateClient(Client{Name: "Dona Delisa"})
+	if err != nil {
+		t.Fatalf("criando cliente: %v", err)
+	}
+
+	pedido, err := s.CreateOrder(Order{
+		ClientID: cliente.ID,
+		Date:     "2026-11-23",
+		Due:      "2026-11-30",
+		Status:   "Em produção",
+		Items: []OrderItem{
+			// A primeira peça fica para o dia do pedido; a segunda precisa
+			// sair antes, e é essa data que desaparecia.
+			{Name: "Bainha", Qty: 1, PriceCents: 2500},
+			{Name: "Troca de zíper", Qty: 1, PriceCents: 3500,
+				Due: "2026-11-25", DueTime: "10:00"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("criando pedido: %v", err)
+	}
+
+	lido, err := s.GetOrder(pedido.ID)
+	if err != nil {
+		t.Fatalf("relendo: %v", err)
+	}
+	if lido.Items[0].Due != "" {
+		t.Errorf("a primeira peça devia seguir o pedido, veio %q", lido.Items[0].Due)
+	}
+	if lido.Items[1].Due != "2026-11-25" || lido.Items[1].DueTime != "10:00" {
+		t.Errorf("a peça que sai antes veio com entrega %q %q",
+			lido.Items[1].Due, lido.Items[1].DueTime)
+	}
+
+	// A cliente passa no dia 25 e leva só o zíper.
+	comZiperEntregue, err := s.SetPieceDelivered(pedido.ID, "", "2026-11-25", "10:00", "2026-11-25")
+	if err != nil {
+		t.Fatalf("dando baixa no zíper: %v", err)
+	}
+	if comZiperEntregue.Items[1].DeliveredAt != "2026-11-25" {
+		t.Errorf("a baixa não pegou o zíper: %q", comZiperEntregue.Items[1].DeliveredAt)
+	}
+	if comZiperEntregue.Items[0].DeliveredAt != "" {
+		t.Errorf("a baixa do zíper levou a bainha junto: %q", comZiperEntregue.Items[0].DeliveredAt)
+	}
+
+	// E a peça sem data própria tem o seu próprio endereço: a data vazia.
+	comTudoEntregue, err := s.SetPieceDelivered(pedido.ID, "", "", "", "2026-11-30")
+	if err != nil {
+		t.Fatalf("dando baixa na bainha: %v", err)
+	}
+	if comTudoEntregue.Items[0].DeliveredAt != "2026-11-30" {
+		t.Errorf("a baixa não pegou a bainha: %q", comTudoEntregue.Items[0].DeliveredAt)
+	}
+	if comTudoEntregue.Items[1].DeliveredAt != "2026-11-25" {
+		t.Errorf("a baixa da bainha mudou o dia em que o zíper saiu: %q",
+			comTudoEntregue.Items[1].DeliveredAt)
 	}
 }

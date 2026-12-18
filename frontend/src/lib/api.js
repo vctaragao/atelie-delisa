@@ -85,8 +85,17 @@ export const api = {
 
   // Baixa da retirada de uma peça. deliveredAt vazio desmarca, para a baixa
   // feita por engano ter volta.
-  setPieceDelivered: (id, piece, deliveredAt) =>
-    put(`/orders/${id}/pieces/delivered`, { piece, deliveredAt }),
+  //
+  // `grupo` é a peça como as telas a mostram (ver groupItemsByPiece): o nome
+  // mais a data própria dela. Os três juntos endereçam a peça no banco — pelo
+  // nome só, duas peças sem nome sairiam do ateliê de uma vez.
+  setPieceDelivered: (id, grupo, deliveredAt) =>
+    put(`/orders/${id}/pieces/delivered`, {
+      piece: grupo.peca,
+      due: grupo.due,
+      dueTime: grupo.dueTime,
+      deliveredAt,
+    }),
 
   // "A cliente levou devendo, de propósito": a data em que isso ficou
   // combinado. Vazio desfaz, e o pedido volta para a lista de conferência.

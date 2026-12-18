@@ -181,7 +181,7 @@
               <td><b>#{o.number}</b></td>
               <td>{o.clientName}</td>
               <td style="white-space:normal;min-width:180px">
-                {#each groupItemsByPiece(o.items) as g (g.peca)}
+                {#each groupItemsByPiece(o.items) as g (g.chave)}
                   {@const levou = retiradaDaPeca(g.itens)}
                   {@const entrega = entregaDaPeca(o, g.itens)}
                   <div class="ordem-peca" class:levou={Boolean(levou)}>

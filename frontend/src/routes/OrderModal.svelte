@@ -8,6 +8,7 @@
     money,
     toCents,
     fromCents,
+    groupItemsByPiece,
     today,
     fmtDate,
     fmtDateTime,
@@ -54,36 +55,30 @@
 
   /** Monta os blocos do formulário a partir dos itens gravados no pedido.
 
+      Um bloco é uma peça como o resto do sistema a entende (ver
+      groupItemsByPiece): o nome mais a entrega combinada para ela. Agrupar só
+      pelo nome juntava duas peças sem nome — ou duas de mesmo nome — num
+      bloco só, e o bloco fica com a data do primeiro serviço: abrir e salvar
+      o pedido apagava a data da outra peça.
+
       A entrega e a retirada são da peça, e no banco estão repetidas em cada
       serviço dela: aqui voltam a ser uma por bloco, lidas do primeiro serviço
       que chegou. */
   function agruparPorPeca(items) {
     if (!items?.length) return [{ ...pecaVazia(), servicos: [servicoVazio()] }]
 
-    const grupos = []
-    for (const i of items) {
-      const nome = i.piece || ''
-      // Serviços da mesma peça caem no mesmo bloco, na ordem em que a peça
-      // apareceu pela primeira vez.
-      let grupo = grupos.find((g) => g.nome === nome)
-      if (!grupo) {
-        grupo = {
-          nome,
-          due: i.due || '',
-          dueTime: i.dueTime || '',
-          deliveredAt: i.deliveredAt || '',
-          servicos: [],
-        }
-        grupos.push(grupo)
-      }
-      grupo.servicos.push({
+    return groupItemsByPiece(items).map((g) => ({
+      nome: g.peca,
+      due: g.due,
+      dueTime: g.dueTime,
+      deliveredAt: g.itens[0].deliveredAt || '',
+      servicos: g.itens.map((i) => ({
         serviceId: i.serviceId,
         name: i.name,
         qty: i.qty,
         price: fromCents(i.priceCents),
-      })
-    }
-    return grupos
+      })),
+    }))
   }
 
   function pecaVazia() {
