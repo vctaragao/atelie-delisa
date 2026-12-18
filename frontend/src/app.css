@@ -820,12 +820,21 @@ label,
   padding: 26px 30px 34px;
 }
 
+/* A data e o relógio acompanham a rolagem: numa lista longa, quem olha de
+   longe precisa continuar sabendo de que dia é o quadro. A margem negativa
+   puxa o cabeçalho até as bordas do quadro e o padding devolve o mesmo
+   espaço por dentro, para o fundo tapar as linhas que passam por trás. */
 .painel-topo {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--teal);
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
   gap: 16px;
-  padding-bottom: 16px;
+  margin: -26px -30px 0;
+  padding: 26px 30px 16px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.14);
 }
 .painel-topo small {
@@ -989,7 +998,12 @@ label,
 /* Janela estreita — ela pode deixar o quadro em meia tela. */
 @media (max-width: 820px) {
   .painel { padding: 20px 18px 26px; }
-  .painel-topo { flex-direction: column; align-items: flex-start; }
+  .painel-topo {
+    flex-direction: column;
+    align-items: flex-start;
+    margin: -20px -18px 0;
+    padding: 20px 18px 16px;
+  }
   .painel-topo h1 { font-size: 27px; }
   .painel-relogio { font-size: 36px; }
   .painel-numeros { grid-template-columns: repeat(2, 1fr); }
