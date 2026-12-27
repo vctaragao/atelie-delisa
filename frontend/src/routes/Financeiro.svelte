@@ -115,9 +115,22 @@
         type: 'entrada',
         valueCents: p.valueCents,
         payment: p.method,
+        parcelas: p.installments,
+        // A taxa da maquininha vem pronta do servidor, já resolvida entre a
+        // porcentagem cadastrada e a correção do extrato.
+        feeCents: p.feeCents,
+        netCents: p.netCents,
         doPedido: true,
       })),
     )
+    /* O lançamento escrito à mão entra pelo valor que ela digitou: líquido
+       igual ao cheio, taxa zero.
+
+       A taxa desconta só das baixas dos pedidos, que é onde a maquininha
+       passa. Aqui ela está anotando o que entrou ou saiu já como entrou ou
+       saiu — e uma saída paga no cartão é ela pagando alguém, não a
+       InfinitePay cobrando dela. Descontar os dois pelo mesmo caminho faria o
+       mês fechar com uma taxa que não existiu. */
     const manuais = data.transactions.map((t) => ({
       chave: `lancamento-${t.id}`,
       date: t.date,
@@ -126,6 +139,9 @@
       type: t.type,
       valueCents: t.valueCents,
       payment: t.payment,
+      parcelas: 1,
+      feeCents: 0,
+      netCents: t.valueCents,
       doPedido: false,
       original: t,
     }))
@@ -146,6 +162,20 @@
   const saiuNoMes = $derived(
     doMes.filter((l) => l.type !== 'entrada').reduce((soma, l) => soma + l.valueCents, 0),
   )
+
+  /* A parte da maquininha e o que sobrou dela, no mês escolhido.
+
+     "Recebido no mês" continua sendo o valor cheio, de propósito: é o que as
+     clientes pagaram, e é o número que bate com os pedidos. O líquido vem
+     logo abaixo, e a diferença entre os dois é a taxa — as três linhas juntas
+     é que mostram o tamanho da maquininha no mês.
+
+     Mês sem cartão nenhum tem taxa zero, e aí a tela não mostra nada disso:
+     seria uma linha dizendo que o líquido é igual ao cheio. */
+  const taxaDoMes = $derived(
+    doMes.filter((l) => l.type === 'entrada').reduce((soma, l) => soma + l.feeCents, 0),
+  )
+  const entrouLiquidoNoMes = $derived(entrouNoMes - taxaDoMes)
 
   /* O que ainda falta receber dos pedidos que entraram no mês.
 
@@ -180,10 +210,12 @@
     const contas = new Map()
     for (const l of doMes) {
       const f = formaDe(l)
-      const c = contas.get(f) ?? { forma: f, quantos: 0, entrou: 0, saiu: 0 }
+      const c = contas.get(f) ?? { forma: f, quantos: 0, entrou: 0, saiu: 0, taxa: 0 }
       c.quantos++
-      if (l.type === 'entrada') c.entrou += l.valueCents
-      else c.saiu += l.valueCents
+      if (l.type === 'entrada') {
+        c.entrou += l.valueCents
+        c.taxa += l.feeCents
+      } else c.saiu += l.valueCents
       contas.set(f, c)
     }
 
@@ -296,6 +328,13 @@
     <div class="metric-rodape">
       {doMes.length === 1 ? '1 lançamento' : `${doMes.length} lançamentos`} em
       {fmtMonthTitle(mes).toLowerCase()}
+      <!-- O valor cheio é o que as clientes pagaram; o líquido é o que entrou
+           na conta. Mês sem cartão não mostra nada disto. -->
+      {#if taxaDoMes > 0}
+        <br />
+        <b class="liquido">{money(entrouLiquidoNoMes)} líquido</b>
+        · −{money(taxaDoMes)} de taxa da maquininha
+      {/if}
     </div>
   </div>
   <div class="card">
@@ -318,7 +357,14 @@
   <div class="card">
     <div class="metric-label">Saldo do mês</div>
     <div class="metric">{money(entrouNoMes - saiuNoMes)}</div>
-    <div class="metric-rodape">o que entrou menos o que saiu no mês</div>
+    <div class="metric-rodape">
+      o que entrou menos o que saiu no mês
+      {#if taxaDoMes > 0}
+        <br />
+        <b class="liquido">{money(entrouLiquidoNoMes - saiuNoMes)}</b>
+        descontando a taxa da maquininha
+      {/if}
+    </div>
   </div>
 </div>
 
@@ -546,13 +592,23 @@
       {escolhida.quantos === 1 ? 'lançamento' : 'lançamentos'},
       <b>{money(escolhida.entrou)}</b> que entrou{#if escolhida.saiu}
         e <b>{money(escolhida.saiu)}</b> que saiu{/if}.
+      {#if escolhida.taxa > 0}
+        A maquininha ficou com <b>{money(escolhida.taxa)}</b>, então entraram
+        <b class="liquido">{money(escolhida.entrou - escolhida.taxa)}</b> na conta.
+      {/if}
     </div>
   {/if}
 
   <div class="table-wrap">
     <table>
       <thead>
-        <tr><th>Data</th><th>Descrição</th><th>Tipo</th><th>Forma</th><th>Valor</th><th></th></tr>
+        <tr>
+          <th>Data</th><th>Descrição</th><th>Tipo</th><th>Forma</th><th>Valor</th>
+          <!-- A coluna do líquido só existe no mês em que houve cartão: nos
+               outros ela repetiria a coluna ao lado, linha por linha. -->
+          {#if taxaDoMes > 0}<th>Entrou na conta</th>{/if}
+          <th></th>
+        </tr>
       </thead>
       <tbody>
         {#each doFiltro as l (l.chave)}
@@ -567,8 +623,23 @@
                 {l.type === 'entrada' ? 'Entrada' : 'Saída'}
               </span>
             </td>
-            <td>{l.payment || '—'}</td>
+            <td>
+              {l.payment || '—'}
+              {#if l.parcelas > 1}
+                <span class="agenda-resumo">em {l.parcelas}×</span>
+              {/if}
+            </td>
             <td>{money(l.valueCents)}</td>
+            {#if taxaDoMes > 0}
+              <td>
+                {#if l.feeCents > 0}
+                  <b class="liquido">{money(l.netCents)}</b>
+                  <span class="agenda-resumo">· −{money(l.feeCents)}</span>
+                {:else}
+                  <span class="agenda-resumo">—</span>
+                {/if}
+              </td>
+            {/if}
             <td>
               {#if l.doPedido}
                 <span class="agenda-resumo">baixa do pedido</span>
@@ -581,7 +652,7 @@
           </tr>
         {:else}
           <tr>
-            <td colspan="6" class="empty">
+            <td colspan={taxaDoMes > 0 ? 7 : 6} class="empty">
               Nenhum movimento em {fmtMonthTitle(mes).toLowerCase()}. Os pagamentos
               que você der baixa nos pedidos aparecem aqui sozinhos, no mês em
               que o dinheiro entrou.

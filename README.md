@@ -288,6 +288,7 @@ Base: `/api`. Todos os valores monetários são **centavos inteiros**
 | GET POST | `/messages` | listar, criar as mensagens do WhatsApp |
 | PUT DELETE | `/messages/{id}` | atualizar, excluir |
 | POST | `/messages/restore` | voltar às mensagens padrão |
+| GET PUT | `/fees` | as taxas da maquininha; o PUT grava a tabela inteira |
 | GET POST | `/transactions` | listar, criar |
 | DELETE | `/transactions/{id}` | excluir |
 | GET | `/backup` | exportar tudo em JSON |

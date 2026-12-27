@@ -8,6 +8,7 @@ export const data = $state({
   orders: [],
   transactions: [],
   messages: [],
+  fees: [],
   summary: null,
   loading: true,
   error: null,
@@ -16,12 +17,13 @@ export const data = $state({
 /** Recarrega tudo da API. É chamado no início e após cada alteração. */
 export async function refresh() {
   try {
-    const [clients, services, orders, transactions, messages, summary] = await Promise.all([
+    const [clients, services, orders, transactions, messages, fees, summary] = await Promise.all([
       api.listClients(),
       api.listServices(),
       api.listOrders(),
       api.listTransactions(),
       api.listMessages(),
+      api.listFees(),
       api.summary(),
     ])
     data.clients = clients
@@ -34,6 +36,7 @@ export async function refresh() {
     data.orders = orders
     data.transactions = transactions
     data.messages = messages
+    data.fees = fees
     data.summary = summary
     data.error = null
   } catch (err) {

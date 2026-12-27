@@ -130,9 +130,9 @@ func (s *Store) attachPayments(orders []Order, byID map[int64]int) error {
 	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
 
 	rows, err := s.db.Query(
-		`SELECT `+paymentCols+` FROM order_payments
-		 WHERE order_id IN (`+placeholders+`)
-		 ORDER BY date, id`, ids...)
+		`SELECT `+paymentCols+paymentFrom+`
+		 WHERE p.order_id IN (`+placeholders+`)
+		 ORDER BY p.date, p.id`, ids...)
 	if err != nil {
 		return err
 	}
@@ -148,8 +148,18 @@ func (s *Store) attachPayments(orders []Order, byID map[int64]int) error {
 			continue // pedido fora da página consultada
 		}
 		orders[idx].Payments = append(orders[idx].Payments, p)
+		// A taxa do pedido é a soma da taxa de cada baixa, e não uma conta
+		// nova por cima do total pago: um pedido pago metade no Pix e metade
+		// no crédito só tem taxa na metade do crédito.
+		orders[idx].FeeCents += p.FeeCents
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for i := range orders {
+		orders[i].NetCents = orders[i].PaidCents - orders[i].FeeCents
+	}
+	return nil
 }
 
 func (s *Store) ListOrders() ([]Order, error) {

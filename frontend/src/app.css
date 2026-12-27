@@ -170,18 +170,60 @@ th {
 }
 tr:last-child td { border-bottom: 0; }
 
+/* A lista de pedidos é a tela mais cheia do sistema, e a única em que uma
+   linha pode ter dez peças. Com o espaçamento das outras tabelas, três ou
+   quatro pedidos tomavam a tela inteira e ela rolava o dia todo procurando um.
+   Aperta o respiro e encosta tudo no alto da linha, para o pedido inteiro ser
+   lido de uma vez em vez de o conteúdo flutuar no meio de uma linha alta. */
+.tabela-pedidos td { padding: 8px 8px; vertical-align: top; }
+.tabela-pedidos th { padding: 9px 8px; }
+
+/* ---------------------------------------------------------------------------
+   As cores das etapas do pedido, num lugar só.
+
+   A mesma etapa aparece em quatro formatos — o selo da tabela, a pílula de
+   filtro, a caixinha que troca a etapa na linha e a tarja no calendário —, e
+   as cores estavam copiadas nos quatro. Resultado: Orçamento e Aguardando
+   saíam idênticos, e Pronto e Entregue em dois verdes que só se distinguem
+   lado a lado. Aqui cada etapa declara as suas três cores uma vez e os quatro
+   formatos leem as mesmas variáveis, então mudar uma cor muda a tela inteira.
+
+   O tom forte é o do fundo quando a etapa está escolhida: a pílula clara some
+   no meio das outras claras, e só o preenchimento cheio diz qual está valendo.
+
+   A lista do :is() existe para a cor não escorrer por herança para dentro de
+   um selo que esteja aninhado num bloco colorido. */
+:is(.badge, .etapa, .etapa-select, .cal-pedido).orcamento {
+  --st-bg: #fdefd2; --st-fg: #8a6413; --st-forte: #a8781a;
+}
+:is(.badge, .etapa, .etapa-select, .cal-pedido).aguardando {
+  --st-bg: #ece6f8; --st-fg: #5b4793; --st-forte: #6d57ab;
+}
+:is(.badge, .etapa, .etapa-select, .cal-pedido).producao {
+  --st-bg: #dcebf7; --st-fg: #235d80; --st-forte: #2b7297;
+}
+:is(.badge, .etapa, .etapa-select, .cal-pedido).pronto {
+  --st-bg: #d6efdd; --st-fg: #1f6a3f; --st-forte: #2a8150;
+}
+:is(.badge, .etapa, .etapa-select, .cal-pedido).entregue {
+  --st-bg: #e6e9e9; --st-fg: #525d5c; --st-forte: #6a7574;
+}
+:is(.badge, .etapa, .etapa-select, .cal-pedido).cancelado {
+  --st-bg: #f8e1e1; --st-fg: #a04444; --st-forte: #b05353;
+}
+
 .badge {
   display: inline-flex;
   padding: 5px 8px;
   border-radius: 99px;
   font-size: 11px;
   font-weight: 600;
+  background: var(--st-bg, #eef2f1);
+  color: var(--st-fg, #4c5a58);
 }
-.badge.pendente { background: #fff2d8; color: #9a6a16; }
-.badge.producao { background: #e7f1f4; color: #286174; }
-.badge.pronto { background: #e2f2e8; color: #337051; }
-.badge.entregue, .badge.pago { background: #e8eee9; color: #41624e; }
-.badge.cancelado { background: #f7e7e7; color: #a94b4b; }
+/* "pago" não é etapa do pedido, é situação do pagamento: cor própria, verde,
+   para não ser confundida com a peça pronta nem com a entregue. */
+.badge.pago { background: #dcf0e4; color: #2b6b4a; }
 
 .toolbar {
   display: flex;
@@ -269,6 +311,27 @@ label,
 
 .empty { text-align: center; color: var(--muted); padding: 28px; }
 .actions { display: flex; gap: 5px; flex-wrap: wrap; }
+
+/* Os cinco botões de cada linha da lista de pedidos.
+
+   Em flex eles quebravam linha: na largura que sobra na coluna só cabia um
+   botão por vez, então os cinco viravam uma pilha de cinco andares e a linha
+   do pedido ficava mais alta que o pedido em si. Com a lista rolando, acertar
+   "Pagamentos" ou "Comprovante" virou mira.
+
+   Em duas colunas fixas ocupam três andares em vez de cinco, e cada botão fica
+   do mesmo tamanho e sempre no mesmo canto da linha — que é o que permite
+   clicar sem ler. "Excluir" sobra sozinho no fim, longe dos outros quatro.
+
+   Só a lista de pedidos usa isto: nas outras telas são dois botões, que já
+   cabem lado a lado. */
+.actions-pedido {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  min-width: 170px;
+}
+.actions-pedido .btn { width: 100%; text-align: center; }
 .money-in { color: var(--green); font-weight: 700; }
 .money-out { color: var(--danger); font-weight: 700; }
 
@@ -533,11 +596,7 @@ label,
   white-space: nowrap;
 }
 .cal-pedido b { font-variant-numeric: tabular-nums; }
-.cal-pedido.pendente { background: #fff2d8; color: #9a6a16; }
-.cal-pedido.producao { background: #e7f1f4; color: #286174; }
-.cal-pedido.pronto { background: #e2f2e8; color: #337051; }
-.cal-pedido.entregue { background: #e8eee9; color: #41624e; }
-.cal-pedido.cancelado { background: #f7e7e7; color: #a94b4b; }
+.cal-pedido { background: var(--st-bg, #eef2f1); color: var(--st-fg, #4c5a58); }
 .cal-mais { font-size: 10px; color: var(--muted); padding-left: 5px; }
 
 /* Numa tela estreita o mês continua inteiro, mas os quadradinhos ficam só com
@@ -1037,18 +1096,21 @@ label,
   padding: 7px 13px;
   border: 1px solid var(--border);
   border-radius: 999px;
-  background: var(--card);
-  color: var(--text);
+  background: var(--st-bg, var(--card));
+  border-color: var(--st-bg, var(--border));
+  color: var(--st-fg, var(--text));
   font-size: 13px;
   font-weight: 600;
 }
-.etapa:hover { border-color: var(--teal2); }
+.etapa:hover { border-color: var(--st-forte, var(--teal2)); }
 
-/* A etapa escolhida é a única preenchida: entre sete pílulas claras, o
-   contorno sozinho não se enxerga. */
+/* A etapa escolhida é a única preenchida: entre pílulas claras, o contorno
+   sozinho não se enxerga. Agora que cada etapa tem a sua cor, o preenchimento
+   é o tom forte dela mesma — a escolhida continua sendo a mesma cor, só que
+   acesa, e não vira um teal que apaga a informação da cor. */
 .etapa.ativa {
-  background: var(--teal);
-  border-color: var(--teal);
+  background: var(--st-forte, var(--teal));
+  border-color: var(--st-forte, var(--teal));
   color: #fff;
 }
 
@@ -1056,13 +1118,13 @@ label,
   min-width: 20px;
   padding: 1px 6px;
   border-radius: 999px;
-  background: #eef2f1;
-  color: #4c5a58;
+  background: rgba(0, 0, 0, 0.08);
+  color: inherit;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 .etapa.ativa .etapa-conta {
-  background: rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.22);
   color: #fff;
 }
 
@@ -1070,18 +1132,15 @@ label,
    status para a lista continuar legível de longe, como era com o selo. */
 .etapa-select {
   width: auto;
-  min-width: 128px;
+  min-width: 118px;
   padding: 5px 8px;
   border-radius: 999px;
   border: 1px solid transparent;
   font-size: 12px;
   font-weight: 600;
+  background: var(--st-bg, #eef2f1);
+  color: var(--st-fg, #4c5a58);
 }
-.etapa-select.pendente { background: #fff2d8; color: #9a6a16; }
-.etapa-select.producao { background: #e7f1f4; color: #286174; }
-.etapa-select.pronto { background: #e2f2e8; color: #337051; }
-.etapa-select.entregue { background: #e8eee9; color: #41624e; }
-.etapa-select.cancelado { background: #f7e7e7; color: #a94b4b; }
 
 /* Pagamentos do pedido. O que falta receber é o número que ela procura na
    lista, e por isso é o único em vermelho. */
@@ -1290,3 +1349,18 @@ label,
   color: var(--muted);
   margin-top: 3px;
 }
+
+/* O valor líquido — o que entra na conta depois da taxa da maquininha.
+
+   Verde, como tudo que é dinheiro recebido no sistema, mas sem o peso do
+   .recebido: o número que ela procura na lista de pedidos continua sendo o
+   total, e o líquido é a nota de rodapé dele. */
+.liquido { color: var(--green); font-weight: 700; }
+
+/* A fileira de porcentagens da tela de taxas. Os campos são estreitos de
+   propósito — são duas casas decimais, e um campo largo convida a digitar o
+   valor em reais no lugar da porcentagem. */
+.campo-taxa { display: flex; align-items: center; gap: 6px; }
+.campo-taxa input { width: 92px; text-align: right; }
+.campo-taxa span { color: var(--muted); font-size: 13px; }
+.tabela-taxas td { padding: 7px 10px; }
