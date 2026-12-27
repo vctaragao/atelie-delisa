@@ -136,16 +136,23 @@ export function porHora(a, b) {
   return Number(a.number) - Number(b.number)
 }
 
-/** Classe CSS do selo de status. */
+/**
+ * Classe CSS do selo de status — uma cor por etapa.
+ *
+ * Orçamento e Aguardando dividiam a mesma classe e saíam na tela com o mesmo
+ * amarelo, e Pronto e Entregue com dois verdes quase iguais. Numa lista
+ * comprida isso faz a cor deixar de informar: ela tinha que ler cada caixinha
+ * para saber o que era. Cada etapa tem a sua, e as cores vivem no app.css.
+ */
 export function statusClass(status) {
   return {
-    'Orçamento': 'pendente',
-    'Aguardando': 'pendente',
+    'Orçamento': 'orcamento',
+    'Aguardando': 'aguardando',
     'Em produção': 'producao',
     'Pronto': 'pronto',
     'Entregue': 'entregue',
     'Cancelado': 'cancelado',
-  }[status] || 'pendente'
+  }[status] || 'orcamento'
 }
 
 export const ORDER_STATUSES = [
@@ -437,4 +444,64 @@ export function orderAmounts(items, discountPercent = 0, rushPercent = 0) {
     rushCents,
     totalCents: itemsCents - discountCents + rushCents,
   }
+}
+
+/* ---------------------------------------------------------------------------
+   A taxa da maquininha.
+
+   Quando a cliente paga R$ 100 no cartão, não entram R$ 100 na conta do
+   ateliê: a maquininha fica com a sua parte. O valor cheio é o que quita o
+   pedido; o líquido é o que o ateliê realmente ganhou com ele. Os dois
+   números existem e são diferentes, e misturá-los é o que fazia o Financeiro
+   mostrar um mês melhor do que o mês foi.
+
+   A conta em si é feita no banco, pela view payment_net, e chega pronta em
+   cada pagamento (feeCents e netCents) e em cada pedido. O que mora aqui é o
+   vocabulário das telas: quais formas têm taxa, como se escreve uma
+   porcentagem e como se soma o líquido de uma lista. */
+
+/** A única forma que parcela. No débito e no Pix o dinheiro vem de uma vez. */
+export const FORMA_PARCELADA = 'Cartão de crédito'
+
+/** Até quantas vezes a tela de taxas pergunta. */
+export const MAX_PARCELAS = 12
+
+export const PARCELAS = Array.from({ length: MAX_PARCELAS }, (_, i) => i + 1)
+
+export function aceitaParcelas(forma) {
+  return forma === FORMA_PARCELADA
+}
+
+/**
+ * A porcentagem guardada para uma forma e um número de parcelas, em centésimos
+ * de por cento. Forma sem taxa cadastrada devolve 0 — é o estado do sistema
+ * recém-instalado, em que o líquido é igual ao bruto.
+ */
+export function taxaCadastrada(fees, forma, parcelas = 1) {
+  const n = aceitaParcelas(forma) ? Number(parcelas) || 1 : 1
+  const achada = (fees || []).find((f) => f.method === forma && f.installments === n)
+  return achada ? achada.percentBp : 0
+}
+
+/** Formata centésimos de por cento: 315 -> "3,15%". */
+export function fmtPercentBp(bp) {
+  const n = (Number(bp) || 0) / 100
+  return `${n.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`
+}
+
+/** Converte a porcentagem digitada para centésimos de por cento: "3,15" -> 315. */
+export function toPercentBp(texto) {
+  const n = Number(String(texto ?? '').replace(',', '.'))
+  if (!Number.isFinite(n)) return 0
+  return Math.round(n * 100)
+}
+
+/** A porcentagem guardada, como ela aparece no campo de digitar: 315 -> 3.15. */
+export function fromPercentBp(bp) {
+  return (Number(bp) || 0) / 100
+}
+
+/** Quanto a maquininha levaria de um valor, pela taxa cadastrada. */
+export function taxaSobre(valorCents, bp) {
+  return Math.round(((Number(valorCents) || 0) * (Number(bp) || 0)) / 10000)
 }

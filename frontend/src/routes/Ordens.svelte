@@ -167,7 +167,7 @@
 <div class="card">
   {#key tabelaVersao}
     <div class="table-wrap">
-      <table>
+      <table class="tabela-pedidos">
         <thead>
           <tr>
             <th>Pedido</th><th>Cliente</th><th>Peças/serviços</th>
@@ -180,7 +180,10 @@
             <tr>
               <td><b>#{o.number}</b></td>
               <td>{o.clientName}</td>
-              <td style="white-space:normal;min-width:180px">
+              <!-- Mais largura aqui encurta a linha inteira: é esta coluna que
+                   quebra em muitas linhas, e quanto mais estreita, mais alto
+                   fica o pedido. -->
+              <td style="white-space:normal;min-width:240px">
                 {#each groupItemsByPiece(o.items) as g (g.chave)}
                   {@const levou = retiradaDaPeca(g.itens)}
                   {@const entrega = entregaDaPeca(o, g.itens)}
@@ -238,6 +241,17 @@
                     {/if}
                   </span>
                 {/if}
+                <!-- O que a maquininha levou deste pedido. Só aparece quando
+                     houve cartão: no Pix e no dinheiro entra o valor cheio, e
+                     uma linha dizendo isso em todo pedido seria ruído. -->
+                {#if o.feeCents > 0}
+                  <span class="ajuste-total">
+                    <span class="liquido">
+                      {money(o.netCents)} líquido
+                    </span>
+                    <span>· −{money(o.feeCents)} de taxa</span>
+                  </span>
+                {/if}
                 <span class="situacao-pagamento">
                   {#if o.status === 'Cancelado'}
                     <span class="agenda-resumo">pedido cancelado</span>
@@ -252,7 +266,7 @@
                 </span>
               </td>
               <td>
-                <div class="actions">
+                <div class="actions actions-pedido">
                   <button class="btn light small" onclick={() => (editing = o)}>Editar</button>
                   <button class="btn light small" onclick={() => (pagando = o)}>
                     Pagamentos

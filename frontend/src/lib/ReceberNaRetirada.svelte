@@ -84,6 +84,12 @@
   </div>
   <p class="field-dica">
     A baixa é lançada hoje, pelos {money(falta)} que faltavam.
+    <!-- Este atalho não pergunta as parcelas: são botões de um clique no
+         balcão, e um segundo passo aqui desmancharia a pressa que ele existe
+         para resolver. O crédito entra como à vista, que é o caso comum; a
+         parcela vai pela tela de pagamentos, que tem o campo. -->
+    O cartão de crédito entra como <b>à vista</b> — se a cliente parcelou, lance
+    por “Pagou só uma parte…”, onde dá para escolher em quantas vezes.
   </p>
 
   <div class="receber-outras">

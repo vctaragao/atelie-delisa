@@ -109,6 +109,12 @@ export const api = {
   deleteMessage: (id) => del(`/messages/${id}`),
   restoreMessages: () => post('/messages/restore'),
 
+  // As taxas da maquininha. A gravação manda a tabela inteira: a tela é o
+  // retrato do que vale, e a forma que ela zerar perde a taxa em vez de ficar
+  // descontando por uma linha que não aparece mais.
+  listFees: () => get('/fees'),
+  saveFees: (fees) => put('/fees', fees),
+
   listTransactions: () => get('/transactions'),
   createTransaction: (t) => post('/transactions', t),
   deleteTransaction: (id) => del(`/transactions/${id}`),

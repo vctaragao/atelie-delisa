@@ -109,17 +109,23 @@ func (s *Store) Export() (Backup, error) {
 	if err != nil {
 		return Backup{}, err
 	}
+	fees, err := s.ListFees()
+	if err != nil {
+		return Backup{}, err
+	}
 
-	// Versão 2: cada pedido leva junto a sua lista de pagamentos. A 1 tinha
-	// só o sim/não de paid, e a restauração sabe ler as duas.
+	// Versão 3: as taxas da maquininha, e as parcelas e o líquido corrigido de
+	// cada baixa (que vão dentro dos pedidos). A 2 trouxe os pagamentos e a 1
+	// tinha só o sim/não de paid; a restauração sabe ler as três.
 	return Backup{
-		Version:      2,
+		Version:      3,
 		ExportedAt:   time.Now().Format(time.RFC3339),
 		Clients:      clients,
 		Services:     services,
 		Orders:       orders,
 		Transactions: txs,
 		Messages:     messages,
+		CardFees:     fees,
 	}, nil
 }
 
@@ -189,6 +195,10 @@ func (s *Store) Import(b Backup) error {
 		}
 	}
 
+	if err := restoreFees(tx, b.CardFees); err != nil {
+		return err
+	}
+
 	// Arquivo gerado antes das mensagens existirem não traz a lista. Apagar as
 	// mensagens atuais nesse caso seria perder o texto dela por causa da idade
 	// do backup.
@@ -233,9 +243,11 @@ func restorePayments(tx *sql.Tx, o Order) error {
 	}
 	for _, p := range pagamentos {
 		_, err := tx.Exec(
-			`INSERT INTO order_payments (order_id, date, value_cents, method, notes)
-			 VALUES (?, ?, ?, ?, ?)`,
+			`INSERT INTO order_payments
+			   (order_id, date, value_cents, method, notes, installments, net_cents)
+			 VALUES (?, ?, ?, ?, ?, ?, ?)`,
 			o.ID, p.Date, p.ValueCents, p.Method, p.Notes,
+			parcelasValidas(p.Installments), p.NetOverrideCents,
 		)
 		if err != nil {
 			return err

@@ -42,6 +42,9 @@ type OrderItem struct {
 // Payment é um dinheiro que entrou num pedido. A cliente deixa a peça e paga
 // um sinal, volta na entrega e paga o resto: cada um desses recebimentos é um
 // Payment, e a soma deles é o que o pedido tem de pago.
+//
+// ValueCents é o que a cliente pagou. Quando o pagamento foi na maquininha,
+// não é o que entra na conta do ateliê: ver FeeCents e NetCents.
 type Payment struct {
 	ID         int64  `json:"id"`
 	OrderID    int64  `json:"orderId"`
@@ -49,6 +52,39 @@ type Payment struct {
 	ValueCents int64  `json:"valueCents"`
 	Method     string `json:"method"`
 	Notes      string `json:"notes"`
+
+	// Installments é em quantas vezes a cliente parcelou. Vale 1 em tudo que
+	// não é crédito parcelado, porque a taxa da maquininha é cobrada por
+	// número de parcelas e o à vista é o 1x da tabela.
+	Installments int `json:"installments"`
+
+	// NetOverrideCents é o que caiu de verdade na conta, copiado do extrato,
+	// quando o extrato vier diferente da conta da taxa cadastrada.
+	//
+	// Nulo e zero querem dizer coisas diferentes: nulo é "não corrigi, use a
+	// taxa cadastrada"; zero seria uma baixa em que não entrou nada. Por isso
+	// é um ponteiro, e não um int64 que trataria os dois casos como o mesmo.
+	NetOverrideCents *int64 `json:"netOverrideCents"`
+
+	// FeeCents e NetCents só saem do banco: são a taxa já resolvida pela view
+	// payment_net — a correção manual, se houver, e senão a taxa cadastrada
+	// para a forma e as parcelas. Mandá-los numa baixa não muda nada.
+	FeeCents int64 `json:"feeCents"`
+	NetCents int64 `json:"netCents"`
+}
+
+// CardFee é a taxa que a maquininha desconta de uma forma de pagamento.
+//
+// PercentBp está em centésimos de por cento: 3,15% é 315. Inteiro pelo mesmo
+// motivo que o dinheiro está em centavos — porcentagem em ponto flutuante
+// acumula erro, e aqui ela multiplica todo o faturamento do mês.
+//
+// Uma linha por forma e por número de parcelas. Forma sem linha nenhuma não
+// tem taxa, que é o caso do Pix e do dinheiro.
+type CardFee struct {
+	Method       string `json:"method"`
+	Installments int    `json:"installments"`
+	PercentBp    int    `json:"percentBp"`
 }
 
 // Order traz o pedido com a conta já fechada. Os percentuais são o que a
@@ -81,6 +117,13 @@ type Order struct {
 	Payments        []Payment   `json:"payments"`
 	PaidCents       int64       `json:"paidCents"`
 	BalanceCents    int64       `json:"balanceCents"`
+
+	// O que a maquininha levou das baixas deste pedido, e o que sobrou. O
+	// saldo do pedido continua saindo de PaidCents, e não daqui: quem pagou
+	// R$ 100 no cartão quitou R$ 100 do pedido, mesmo que só R$ 96 tenham
+	// entrado na conta. A taxa é custo do ateliê, não dívida da cliente.
+	FeeCents int64 `json:"feeCents"`
+	NetCents int64 `json:"netCents"`
 
 	// PayLaterAt é o dia em que ficou combinado que a cliente paga depois —
 	// ela levou a peça devendo, e isso foi conferido, não esquecido. Vazio
@@ -116,8 +159,9 @@ type Summary struct {
 
 // Backup é o formato de exportação/importação em JSON.
 //
-// Messages chegou depois e pode faltar num arquivo antigo: nesse caso a
-// restauração deixa as mensagens atuais como estão, em vez de apagá-las.
+// Messages e CardFees chegaram depois e podem faltar num arquivo antigo:
+// nesse caso a restauração deixa as mensagens e as taxas atuais como estão,
+// em vez de apagá-las.
 type Backup struct {
 	Version      int               `json:"version"`
 	ExportedAt   string            `json:"exportedAt"`
@@ -126,6 +170,7 @@ type Backup struct {
 	Orders       []Order           `json:"orders"`
 	Transactions []Transaction     `json:"transactions"`
 	Messages     []MessageTemplate `json:"messages"`
+	CardFees     []CardFee         `json:"cardFees"`
 }
 
 // OrderStatuses são os únicos status aceitos, na ordem em que aparecem na UI.
@@ -190,6 +235,14 @@ type Report struct {
 	IncomeCents  int64 `json:"incomeCents"`  // entradas lançadas no financeiro
 	ExpenseCents int64 `json:"expenseCents"` // saídas lançadas no financeiro
 	ResultCents  int64 `json:"resultCents"`  // pago + entradas − saídas
+
+	// A parte da maquininha e o resultado depois dela. ResultCents continua
+	// sendo a conta pelo valor cheio, de propósito: as duas linhas lado a lado
+	// é que mostram o tamanho da taxa no mês. Num período sem cartão nenhum,
+	// CardFeeCents é zero e os dois resultados são iguais.
+	CardFeeCents   int64 `json:"cardFeeCents"`   // o que a maquininha descontou
+	NetPaidCents   int64 `json:"netPaidCents"`   // o que foi pago, já sem a taxa
+	NetResultCents int64 `json:"netResultCents"` // pago líquido + entradas − saídas
 
 	TopServices []ReportService `json:"topServices"`
 	TopClients  []ReportClient  `json:"topClients"`

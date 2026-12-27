@@ -62,10 +62,34 @@ func (s *Store) Report(from, to string) (Report, error) {
 		return Report{}, err
 	}
 
+	// O que a maquininha levou das baixas desses mesmos pedidos. O recorte é o
+	// do "já pago" logo acima — pedido do período, e não pagamento do período
+	// —, para a taxa ser exatamente a parte que saiu daquele valor pago. Soma
+	// pelo fee_cents da view payment_net, a mesma conta que a lista de pedidos
+	// e o Financeiro mostram.
+	err = s.db.QueryRow(`
+		SELECT COALESCE(SUM(n.fee_cents), 0)
+		FROM orders o
+		JOIN order_payments p ON p.order_id = o.id
+		JOIN payment_net n ON n.payment_id = p.id
+		WHERE o.date BETWEEN ? AND ? AND o.status <> 'Cancelado'`,
+		from, to,
+	).Scan(&rep.CardFeeCents)
+	if err != nil {
+		return Report{}, err
+	}
+
 	if rep.Orders > 0 {
 		rep.AverageCents = rep.OrdersCents / int64(rep.Orders)
 	}
 	rep.ResultCents = rep.PaidCents + rep.IncomeCents - rep.ExpenseCents
+
+	// Os lançamentos escritos à mão entram pelo valor que ela digitou, nos dois
+	// resultados: a taxa desconta das baixas dos pedidos, que é onde a
+	// maquininha passa. Um lançamento à mão é ela anotando o que entrou ou
+	// saiu, já como entrou ou saiu.
+	rep.NetPaidCents = rep.PaidCents - rep.CardFeeCents
+	rep.NetResultCents = rep.NetPaidCents + rep.IncomeCents - rep.ExpenseCents
 
 	if rep.TopServices, err = s.topServices(from, to); err != nil {
 		return Report{}, err

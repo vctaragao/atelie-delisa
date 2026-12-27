@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -465,6 +466,24 @@ func (s *Server) createPayment(w http.ResponseWriter, r *http.Request) {
 		in.Method = "Não informado"
 	}
 
+	// O líquido corrigido à mão é o que caiu na conta depois da taxa: tem de
+	// caber dentro do que a cliente pagou. Maior que o valor recebido seria a
+	// maquininha depositando mais do que passou, e negativo não é dinheiro
+	// nenhum — nos dois casos é erro de digitação, e deixar passar
+	// contaminaria o fechamento do mês com uma taxa negativa.
+	if in.NetOverrideCents != nil {
+		if *in.NetOverrideCents < 0 {
+			writeErr(w, http.StatusUnprocessableEntity,
+				"O valor que caiu na conta não pode ser negativo.")
+			return
+		}
+		if *in.NetOverrideCents > in.ValueCents {
+			writeErr(w, http.StatusUnprocessableEntity,
+				"O valor que caiu na conta não pode ser maior que o valor recebido da cliente.")
+			return
+		}
+	}
+
 	out, err := s.st.CreatePayment(in)
 	if err != nil {
 		writeStoreErr(w, err)
@@ -736,4 +755,66 @@ func (s *Server) resetData(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+// ---------- taxas da maquininha ----------
+
+func (s *Server) listFees(w http.ResponseWriter, r *http.Request) {
+	list, err := s.st.ListFees()
+	if err != nil {
+		writeStoreErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+// saveFees grava a tabela de taxas inteira de uma vez: a tela manda o que
+// vale agora, e não um comando de alteração por linha. Uma porcentagem meio
+// gravada é pior do que nenhuma, porque o mês fecharia com parte das formas
+// descontando e parte não.
+func (s *Server) saveFees(w http.ResponseWriter, r *http.Request) {
+	var in []store.CardFee
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+
+	vistas := map[string]bool{}
+	for i := range in {
+		in[i].Method = strings.TrimSpace(in[i].Method)
+		if in[i].Method == "" {
+			writeErr(w, http.StatusUnprocessableEntity,
+				"Toda taxa precisa dizer a que forma de pagamento pertence.")
+			return
+		}
+		if in[i].Installments < 1 {
+			in[i].Installments = 1
+		}
+		if in[i].Installments > 24 {
+			writeErr(w, http.StatusUnprocessableEntity,
+				"O número de parcelas precisa estar entre 1 e 24.")
+			return
+		}
+		// Taxa negativa seria a maquininha pagando para ela. Acima de 100%
+		// levaria mais do que a cliente pagou, e o líquido ficaria negativo —
+		// nos dois casos é dígito trocado na digitação.
+		if in[i].PercentBp < 0 || in[i].PercentBp > 10000 {
+			writeErr(w, http.StatusUnprocessableEntity,
+				"A taxa precisa estar entre 0% e 100%.")
+			return
+		}
+		chave := in[i].Method + "/" + strconv.Itoa(in[i].Installments)
+		if vistas[chave] {
+			writeErr(w, http.StatusUnprocessableEntity,
+				"Há duas taxas para a mesma forma de pagamento e o mesmo número de parcelas.")
+			return
+		}
+		vistas[chave] = true
+	}
+
+	out, err := s.st.SaveFees(in)
+	if err != nil {
+		writeStoreErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
 }

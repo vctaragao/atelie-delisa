@@ -11,11 +11,22 @@ import (
 // coluna orders.paid continua existindo e é recalculada a partir dessa soma
 // a cada mudança — ver syncPaid e a migração 0006.
 
-const paymentCols = `id, order_id, date, value_cents, method, notes`
+// A taxa sai da view payment_net, e não de uma conta repetida aqui: é a
+// mesma view que os relatórios leem, e é isso que faz o líquido do pedido e o
+// líquido do mês serem o mesmo número.
+const paymentCols = `p.id, p.order_id, p.date, p.value_cents, p.method, p.notes,
+	p.installments, p.net_cents, COALESCE(n.fee_cents, 0)`
+
+const paymentFrom = ` FROM order_payments p
+	LEFT JOIN payment_net n ON n.payment_id = p.id`
 
 func scanPayment(row interface{ Scan(...any) error }) (Payment, error) {
 	var p Payment
-	err := row.Scan(&p.ID, &p.OrderID, &p.Date, &p.ValueCents, &p.Method, &p.Notes)
+	err := row.Scan(
+		&p.ID, &p.OrderID, &p.Date, &p.ValueCents, &p.Method, &p.Notes,
+		&p.Installments, &p.NetOverrideCents, &p.FeeCents,
+	)
+	p.NetCents = p.ValueCents - p.FeeCents
 	return p, err
 }
 
@@ -23,8 +34,8 @@ func scanPayment(row interface{ Scan(...any) error }) (Payment, error) {
 // recente: é a ordem em que o dinheiro entrou.
 func (s *Store) ListPayments(orderID int64) ([]Payment, error) {
 	rows, err := s.db.Query(
-		`SELECT `+paymentCols+` FROM order_payments
-		 WHERE order_id = ? ORDER BY date, id`, orderID)
+		`SELECT `+paymentCols+paymentFrom+`
+		 WHERE p.order_id = ? ORDER BY p.date, p.id`, orderID)
 	if err != nil {
 		return nil, err
 	}
@@ -43,7 +54,7 @@ func (s *Store) ListPayments(orderID int64) ([]Payment, error) {
 
 func (s *Store) GetPayment(id int64) (Payment, error) {
 	p, err := scanPayment(s.db.QueryRow(
-		`SELECT `+paymentCols+` FROM order_payments WHERE id = ?`, id))
+		`SELECT `+paymentCols+paymentFrom+` WHERE p.id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Payment{}, ErrNotFound
 	}
@@ -71,9 +82,11 @@ func (s *Store) CreatePayment(p Payment) (Order, error) {
 	}
 
 	if _, err := tx.Exec(
-		`INSERT INTO order_payments (order_id, date, value_cents, method, notes)
-		 VALUES (?, ?, ?, ?, ?)`,
+		`INSERT INTO order_payments
+		   (order_id, date, value_cents, method, notes, installments, net_cents)
+		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		p.OrderID, p.Date, p.ValueCents, p.Method, p.Notes,
+		parcelasValidas(p.Installments), p.NetOverrideCents,
 	); err != nil {
 		return Order{}, err
 	}
@@ -137,4 +150,18 @@ func syncPaid(tx *sql.Tx, orderID int64) error {
 		)
 		WHERE id = ?`, orderID)
 	return err
+}
+
+// parcelasValidas protege a chave da taxa: a view casa method + installments,
+// e um zero ou um negativo gravado aqui nunca encontraria a linha da tabela de
+// taxas, fazendo a baixa sair sem desconto nenhum sem ninguém entender por quê.
+// Tudo que não é parcelamento é 1x, que é a linha do à vista.
+func parcelasValidas(n int) int {
+	if n < 1 {
+		return 1
+	}
+	if n > 24 {
+		return 24
+	}
+	return n
 }

@@ -102,12 +102,15 @@
       ['Valor dos pedidos', numero(rel.ordersCents)],
       ['Valor médio por pedido', numero(rel.averageCents)],
       ['Já pago', numero(rel.paidCents)],
+      ['Taxa da maquininha', numero(rel.cardFeeCents)],
+      ['Já pago, sem a taxa', numero(rel.netPaidCents)],
       ['A receber', numero(rel.receivableCents)],
       ['Desconto concedido', numero(rel.discountCents)],
       ['Acréscimo de urgência', numero(rel.rushCents)],
       ['Outras entradas', numero(rel.incomeCents)],
       ['Despesas', numero(rel.expenseCents)],
       ['Resultado', numero(rel.resultCents)],
+      ['Resultado, sem a taxa', numero(rel.netResultCents)],
       [],
       ['Serviços mais pedidos', 'Peças', 'Pedidos', 'Valor'],
       ...rel.topServices.map((s) => [s.name, s.qty, s.orders, numero(s.totalCents)]),
@@ -203,7 +206,17 @@
       <div class="card">
         <div class="metric-label">Resultado do período</div>
         <div class="metric" class:gold={rel.resultCents < 0}>{money(rel.resultCents)}</div>
-        <div class="metric-rodape">o que entrou menos as despesas</div>
+        <div class="metric-rodape">
+          o que entrou menos as despesas
+          <!-- As duas linhas juntas é que mostram o tamanho da maquininha no
+               período. Sem cartão nenhum os dois resultados são iguais, e aí
+               a segunda não aparece. -->
+          {#if rel.cardFeeCents > 0}
+            <br />
+            <b class="liquido">{money(rel.netResultCents)}</b>
+            descontando a taxa da maquininha
+          {/if}
+        </div>
       </div>
     </div>
 
@@ -211,6 +224,12 @@
       <div class="card">
         <div class="metric-label">Já pago</div>
         <div class="metric" style="color:var(--green)">{money(rel.paidCents)}</div>
+        {#if rel.cardFeeCents > 0}
+          <div class="metric-rodape">
+            <b class="liquido">{money(rel.netPaidCents)}</b> entraram na conta ·
+            −{money(rel.cardFeeCents)} de taxa da maquininha
+          </div>
+        {/if}
       </div>
       <div class="card">
         <div class="metric-label">A receber</div>
